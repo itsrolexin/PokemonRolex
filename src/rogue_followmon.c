@@ -37,6 +37,7 @@
 // Care with increasing FOLLOWMON_MAX_SPAWN_SLOTS as it can cause lag
 
 #define INVALID_SPAWN_SLOT 0xFF
+#define INVALID_LEVEL_SPRITE_ID 0xFF
 
 struct FollowMonData
 {
@@ -50,6 +51,8 @@ struct FollowMonData
     u16 encounterChainSpecies;
     u16 cachedPartnerMonGfx;
     u32 cachedUniqueMonId;
+    u8 slotLevels[FOLLOWMON_MAX_SPAWN_SLOTS];
+    u8 slotLevelSpriteIds[FOLLOWMON_MAX_SPAWN_SLOTS];
 };
 
 static EWRAM_DATA struct FollowMonData sFollowMonData = { 0 };
@@ -929,6 +932,7 @@ static u16 NextSpawnMonSlot()
         return INVALID_SPAWN_SLOT;
     }
 
+    sFollowMonData.slotLevels[slot] = level;
     FollowMon_SetGraphics(slot, species, isShiny, otId);
     return slot;
 }
@@ -1075,6 +1079,101 @@ static bool8 InShinyAnimationRange(u8 objectEventId)
     return TRUE;
 }
 
+static bool8 IsWildSpawnSlotObjectEvent(const struct ObjectEvent *objectEvent, u16 *outSlot)
+{
+    if(objectEvent != NULL && objectEvent->active
+        && objectEvent->graphicsId >= OBJ_EVENT_GFX_FOLLOW_MON_0
+        && objectEvent->graphicsId <= OBJ_EVENT_GFX_FOLLOW_MON_LAST)
+    {
+        if(outSlot != NULL)
+            *outSlot = objectEvent->graphicsId - OBJ_EVENT_GFX_FOLLOW_MON_0;
+        return TRUE;
+    }
+
+    return FALSE;
+}
+
+static void DestroySlotLevelSprite(u16 slot)
+{
+    if(slot < FOLLOWMON_MAX_SPAWN_SLOTS)
+    {
+        u8 spriteId = sFollowMonData.slotLevelSpriteIds[slot];
+        if(spriteId != INVALID_LEVEL_SPRITE_ID && spriteId < MAX_SPRITES)
+        {
+            DestroySprite(&gSprites[spriteId]);
+        }
+        sFollowMonData.slotLevelSpriteIds[slot] = INVALID_LEVEL_SPRITE_ID;
+    }
+}
+
+static void DestroyAllSlotLevelSprites(void)
+{
+    u16 slot;
+    for(slot = 0; slot < FOLLOWMON_MAX_SPAWN_SLOTS; ++slot)
+    {
+        DestroySlotLevelSprite(slot);
+    }
+}
+
+static void CreateSlotLevelSprite(u16 slot, struct ObjectEvent *objectEvent)
+{
+    u8 level;
+
+    if(slot >= FOLLOWMON_MAX_SPAWN_SLOTS || objectEvent == NULL || !objectEvent->active)
+        return;
+
+    DestroySlotLevelSprite(slot);
+
+    level = sFollowMonData.slotLevels[slot];
+    if(level == 0)
+        return;
+
+    // TODO: Create your small level sprite/tile graphic for `level` (e.g. "Lv.12")
+    // and store its sprite ID in sFollowMonData.slotLevelSpriteIds[slot].
+    sFollowMonData.slotLevelSpriteIds[slot] = INVALID_LEVEL_SPRITE_ID;
+}
+
+static void SyncSlotLevelSprites(void)
+{
+    u16 slot;
+
+    for(slot = 0; slot < FOLLOWMON_MAX_SPAWN_SLOTS; ++slot)
+    {
+        u8 spriteId = sFollowMonData.slotLevelSpriteIds[slot];
+        u8 objEventId;
+        struct ObjectEvent *objEvent;
+        struct Sprite *parentSprite;
+        struct Sprite *levelSprite;
+
+        if(spriteId == INVALID_LEVEL_SPRITE_ID || spriteId >= MAX_SPRITES)
+            continue;
+
+        objEventId = FindObjectEventForGfx(OBJ_EVENT_GFX_FOLLOW_MON_0 + slot);
+        if(objEventId >= OBJECT_EVENTS_COUNT)
+        {
+            DestroySlotLevelSprite(slot);
+            continue;
+        }
+
+        objEvent = &gObjectEvents[objEventId];
+        parentSprite = &gSprites[objEvent->spriteId];
+        levelSprite = &gSprites[spriteId];
+
+        if(!objEvent->active || parentSprite->invisible)
+        {
+            levelSprite->invisible = TRUE;
+            continue;
+        }
+
+        levelSprite->invisible = FALSE;
+        levelSprite->x = parentSprite->x;
+        levelSprite->x2 = parentSprite->x2;
+        levelSprite->y = parentSprite->y - 20;
+        levelSprite->y2 = parentSprite->y2;
+        levelSprite->subpriority = (parentSprite->subpriority > 0) ? (parentSprite->subpriority - 1) : 0;
+    }
+}
+
 void FollowMon_OverworldCB()
 {
     if(Rogue_AreWildMonEnabled())
@@ -1204,6 +1303,8 @@ void FollowMon_OverworldCB()
             }
         }
     }
+
+    SyncSlotLevelSprites();
 }
 
 bool8 IsSafeToSpawnObjectEvents()
@@ -1216,6 +1317,7 @@ bool8 IsSafeToSpawnObjectEvents()
 
 void FollowMon_OnWarp()
 {
+    DestroyAllSlotLevelSprites();
     sFollowMonData.spawnCountdown = 0;
     sFollowMonData.activeCount = 0;
 }
@@ -1253,10 +1355,22 @@ void FollowMon_OnObjectEventSpawned(struct ObjectEvent *objectEvent)
 
         sFollowMonData.pendingSpawnAnim |= (1 << spawnSlot);
     }
+
+    {
+        u16 slot;
+        if(IsWildSpawnSlotObjectEvent(objectEvent, &slot))
+            CreateSlotLevelSprite(slot, objectEvent);
+    }
 }
 
 void FollowMon_OnObjectEventRemoved(struct ObjectEvent *objectEvent)
 {
+    {
+        u16 slot;
+        if(IsWildSpawnSlotObjectEvent(objectEvent, &slot))
+            DestroySlotLevelSprite(slot);
+    }
+
     if(PlaySpawnAnims())
     {
         u16 spawnSlot = objectEvent->graphicsId - OBJ_EVENT_GFX_FOLLOW_MON_0;
