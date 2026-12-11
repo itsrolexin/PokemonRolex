@@ -9617,11 +9617,13 @@ static void BeginWildEncounterQuery()
 
     RogueMonQuery_Begin();
 
-    RogueMonQuery_IsSpeciesActive();
+    // Wild encounters ignore Pokédex variant and generation restrictions so every
+    // supported species can be found somewhere in the world, including starters
+    // and legendary Pokémon.
+    RogueMonQuery_IsSpeciesValidForWildEncounters();
 
     // Prefilter to mons of types we're interested in
     RogueMonQuery_EvosContainType(QUERY_FUNC_INCLUDE, typeFlags);
-    RogueMonQuery_IsLegendary(QUERY_FUNC_EXCLUDE);
 
     RogueMonQuery_TransformIntoEggSpecies();
     RogueMonQuery_TransformIntoEvos(maxlevel - min(6, maxlevel - 1), FALSE, FALSE);
