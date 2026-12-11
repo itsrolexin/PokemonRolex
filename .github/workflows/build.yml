@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - vanilla
@@ -62,6 +63,13 @@ jobs:
         env:
           RELEASE: 1
         run: make -j${nproc} -O all
+
+      - name: Upload playable ROM
+        uses: actions/upload-artifact@v4
+        with:
+          name: PokemonRolex-GBA
+          path: pokeemerald.gba
+          if-no-files-found: error
 
       - name: Update Memory Stats
         uses: actions/upload-artifact@v4
