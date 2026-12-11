@@ -1217,17 +1217,27 @@ static void SyncSlotLevelSprites(void)
         struct ObjectEvent *objEvent;
         struct Sprite *parentSprite;
 
-        if(windowId == WINDOW_NONE)
-            continue;
-
         objEventId = FindObjectEventForGfx(OBJ_EVENT_GFX_FOLLOW_MON_0 + slot);
         if(objEventId >= OBJECT_EVENTS_COUNT)
         {
-            DestroySlotLevelSprite(slot);
+            if(windowId != WINDOW_NONE)
+                DestroySlotLevelSprite(slot);
             continue;
         }
 
         objEvent = &gObjectEvents[objEventId];
+
+        // Object-event spawn callbacks can run before the sprite is fully ready.
+        // Retry label creation here, once the overworld object and sprite exist.
+        if(windowId == WINDOW_NONE && sFollowMonData.slotLevels[slot] != 0 && !Rogue_InWildSafari())
+        {
+            CreateSlotLevelSprite(slot, objEvent);
+            windowId = sFollowMonData.slotLevelWindowIds[slot];
+        }
+
+        if(windowId == WINDOW_NONE)
+            continue;
+
         parentSprite = &gSprites[objEvent->spriteId];
 
         if(!objEvent->active || parentSprite->invisible)
