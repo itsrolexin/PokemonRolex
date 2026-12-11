@@ -20,6 +20,9 @@
 #include "sound.h"
 #include "random.h"
 #include "script.h"
+#include "string_util.h"
+#include "text.h"
+#include "window.h"
 
 #include "rogue.h"
 #include "rogue_adventurepaths.h"
@@ -52,10 +55,12 @@ struct FollowMonData
     u16 cachedPartnerMonGfx;
     u32 cachedUniqueMonId;
     u8 slotLevels[FOLLOWMON_MAX_SPAWN_SLOTS];
-    u8 slotLevelSpriteIds[FOLLOWMON_MAX_SPAWN_SLOTS];
+    u8 slotLevelWindowIds[FOLLOWMON_MAX_SPAWN_SLOTS];
 };
 
 static EWRAM_DATA struct FollowMonData sFollowMonData = { 0 };
+static bool8 sLevelWindowIdsInitialized = FALSE;
+static const u8 sText_FollowMonLevelPrefix[] = _("Lv.");
 
 extern const struct RogueFollowMonGraphicsInfo gFollowMonGraphicsInfo[NUM_SPECIES];
 
@@ -860,7 +865,7 @@ static u16 NextSpawnMonSlot()
 {
     u16 slot;
     u16 species;
-    u8 level; // ignore
+    u8 level = 0;
     bool8 isShiny;
     u32 otId = 0;
 
@@ -932,7 +937,7 @@ static u16 NextSpawnMonSlot()
         return INVALID_SPAWN_SLOT;
     }
 
-    sFollowMonData.slotLevels[slot] = level;
+    sFollowMonData.slotLevels[slot] = Rogue_InWildSafari() ? 0 : level;
     FollowMon_SetGraphics(slot, species, isShiny, otId);
     return slot;
 }
@@ -1093,59 +1098,126 @@ static bool8 IsWildSpawnSlotObjectEvent(const struct ObjectEvent *objectEvent, u
     return FALSE;
 }
 
+static void InitSlotLevelWindows(void)
+{
+    u16 slot;
+
+    if(sLevelWindowIdsInitialized)
+        return;
+
+    for(slot = 0; slot < FOLLOWMON_MAX_SPAWN_SLOTS; ++slot)
+        sFollowMonData.slotLevelWindowIds[slot] = WINDOW_NONE;
+
+    sLevelWindowIdsInitialized = TRUE;
+}
+
 static void DestroySlotLevelSprite(u16 slot)
 {
-    if(slot < FOLLOWMON_MAX_SPAWN_SLOTS)
+    u8 windowId;
+
+    InitSlotLevelWindows();
+    if(slot >= FOLLOWMON_MAX_SPAWN_SLOTS)
+        return;
+
+    windowId = sFollowMonData.slotLevelWindowIds[slot];
+    if(windowId != WINDOW_NONE)
     {
-        u8 spriteId = sFollowMonData.slotLevelSpriteIds[slot];
-        if(spriteId != INVALID_LEVEL_SPRITE_ID && spriteId < MAX_SPRITES)
-        {
-            DestroySprite(&gSprites[spriteId]);
-        }
-        sFollowMonData.slotLevelSpriteIds[slot] = INVALID_LEVEL_SPRITE_ID;
+        ClearWindowTilemap(windowId);
+        CopyWindowToVram(windowId, COPYWIN_MAP);
+        RemoveWindow(windowId);
     }
+
+    sFollowMonData.slotLevelWindowIds[slot] = WINDOW_NONE;
 }
 
 static void DestroyAllSlotLevelSprites(void)
 {
     u16 slot;
+
+    InitSlotLevelWindows();
     for(slot = 0; slot < FOLLOWMON_MAX_SPAWN_SLOTS; ++slot)
-    {
         DestroySlotLevelSprite(slot);
-    }
+}
+
+static void PositionSlotLevelWindow(u8 windowId, struct Sprite *parentSprite)
+{
+    s16 left;
+    s16 top;
+    s16 screenX = parentSprite->x + parentSprite->x2;
+    s16 screenY = parentSprite->y + parentSprite->y2 - 28;
+
+    // Five tiles wide by two tiles high; keep the label on-screen.
+    left = (screenX - 20) / 8;
+    top = screenY / 8;
+    if(left < 0)
+        left = 0;
+    if(left > 27)
+        left = 27;
+    if(top < 0)
+        top = 0;
+    if(top > 18)
+        top = 18;
+
+    ClearWindowTilemap(windowId);
+    SetWindowAttribute(windowId, WINDOW_TILEMAP_LEFT, left);
+    SetWindowAttribute(windowId, WINDOW_TILEMAP_TOP, top);
+    PutWindowTilemap(windowId);
+    CopyWindowToVram(windowId, COPYWIN_MAP);
 }
 
 static void CreateSlotLevelSprite(u16 slot, struct ObjectEvent *objectEvent)
 {
+    struct WindowTemplate template;
     u8 level;
+    u8 windowId;
 
+    InitSlotLevelWindows();
     if(slot >= FOLLOWMON_MAX_SPAWN_SLOTS || objectEvent == NULL || !objectEvent->active)
         return;
 
     DestroySlotLevelSprite(slot);
 
+    // Safari encounters do not expose a reliable level here; leave them unlabelled.
     level = sFollowMonData.slotLevels[slot];
-    if(level == 0)
+    if(level == 0 || Rogue_InWildSafari())
         return;
 
-    // TODO: Create your small level sprite/tile graphic for `level` (e.g. "Lv.12")
-    // and store its sprite ID in sFollowMonData.slotLevelSpriteIds[slot].
-    sFollowMonData.slotLevelSpriteIds[slot] = INVALID_LEVEL_SPRITE_ID;
+    memset(&template, 0, sizeof(template));
+    template.bg = 0;
+    template.tilemapLeft = 0;
+    template.tilemapTop = 0;
+    template.width = 5;
+    template.height = 2;
+    template.paletteNum = 15;
+    template.baseBlock = 0;
+
+    windowId = AddWindow(&template);
+    if(windowId == WINDOW_NONE)
+        return;
+
+    sFollowMonData.slotLevelWindowIds[slot] = windowId;
+    FillWindowPixelBuffer(windowId, PIXEL_FILL(0));
+    StringCopy(gStringVar1, sText_FollowMonLevelPrefix);
+    ConvertIntToDecimalStringN(gStringVar2, level, STR_CONV_MODE_LEFT_ALIGN, 3);
+    StringAppend(gStringVar1, gStringVar2);
+    AddTextPrinterParameterized(windowId, FONT_SMALL, gStringVar1, 0, 0, 0, NULL);
+    PositionSlotLevelWindow(windowId, &gSprites[objectEvent->spriteId]);
+    CopyWindowToVram(windowId, COPYWIN_FULL);
 }
 
 static void SyncSlotLevelSprites(void)
 {
     u16 slot;
 
+    InitSlotLevelWindows();
     for(slot = 0; slot < FOLLOWMON_MAX_SPAWN_SLOTS; ++slot)
     {
-        u8 spriteId = sFollowMonData.slotLevelSpriteIds[slot];
+        u8 windowId = sFollowMonData.slotLevelWindowIds[slot];
         u8 objEventId;
         struct ObjectEvent *objEvent;
         struct Sprite *parentSprite;
-        struct Sprite *levelSprite;
 
-        if(spriteId == INVALID_LEVEL_SPRITE_ID || spriteId >= MAX_SPRITES)
+        if(windowId == WINDOW_NONE)
             continue;
 
         objEventId = FindObjectEventForGfx(OBJ_EVENT_GFX_FOLLOW_MON_0 + slot);
@@ -1157,20 +1229,15 @@ static void SyncSlotLevelSprites(void)
 
         objEvent = &gObjectEvents[objEventId];
         parentSprite = &gSprites[objEvent->spriteId];
-        levelSprite = &gSprites[spriteId];
 
         if(!objEvent->active || parentSprite->invisible)
         {
-            levelSprite->invisible = TRUE;
+            ClearWindowTilemap(windowId);
+            CopyWindowToVram(windowId, COPYWIN_MAP);
             continue;
         }
 
-        levelSprite->invisible = FALSE;
-        levelSprite->x = parentSprite->x;
-        levelSprite->x2 = parentSprite->x2;
-        levelSprite->y = parentSprite->y - 20;
-        levelSprite->y2 = parentSprite->y2;
-        levelSprite->subpriority = (parentSprite->subpriority > 0) ? (parentSprite->subpriority - 1) : 0;
+        PositionSlotLevelWindow(windowId, parentSprite);
     }
 }
 
