@@ -1189,7 +1189,7 @@ static void CreateSlotLevelSprite(u16 slot, struct ObjectEvent *objectEvent)
     template.width = 5;
     template.height = 2;
     template.paletteNum = 15;
-    template.baseBlock = 0;
+    template.baseBlock = 0x300 + slot * (template.width * template.height);
 
     windowId = AddWindow(&template);
     if(windowId == WINDOW_NONE)
