@@ -447,6 +447,17 @@ void RogueMonQuery_IsSpeciesActive()
     }
 }
 
+void RogueMonQuery_IsSpeciesValidForWildEncounters()
+{
+    u32 species;
+    ASSERT_MON_QUERY;
+
+    for(species = SPECIES_NONE + 1; species < QUERY_NUM_SPECIES; ++species)
+    {
+        SetQueryBitFlag(species, Query_IsSpeciesValidForWildEncounters(species));
+    }
+}
+
 void RogueMonQuery_IsBaseSpeciesInCurrentDex(u8 func)
 {
     u32 species;
@@ -1060,16 +1071,16 @@ static u16 Query_GetEggSpecies(u16 inSpecies)
     return species;
 }
 
-static bool8 Query_IsSpeciesEnabledInDexInternal(u16 species, bool32 forceDexCheck)
+static bool8 Query_IsSpeciesEnabledInDexInternal(u16 species, bool32 forceDexCheck, bool32 ignoreDex)
 {
-    if(Rogue_IsRunActive() || forceDexCheck)
+    if(!ignoreDex && (Rogue_IsRunActive() || forceDexCheck))
         return RoguePokedex_IsSpeciesEnabled(species);
 
     // Force species active in queries for hub activities
     return TRUE;
 }
 
-static bool8 Query_IsSpeciesEnabledInternal(u16 species, bool32 forceDexCheck)
+static bool8 Query_IsSpeciesEnabledInternal(u16 species, bool32 forceDexCheck, bool32 ignoreDex)
 {
     struct RoguePokemonBaseStats speciesStats;
     Rogue_GetPokemonBaseStats(species, &speciesStats);
@@ -1104,7 +1115,7 @@ static bool8 Query_IsSpeciesEnabledInternal(u16 species, bool32 forceDexCheck)
         {
             // Regional forms
             if(species >= SPECIES_RATTATA_ALOLAN && species <= SPECIES_DECIDUEYE_HISUIAN)
-                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck);
+                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck, ignoreDex);
 
             // Alt forms
             // Gen4
@@ -1113,42 +1124,42 @@ static bool8 Query_IsSpeciesEnabledInternal(u16 species, bool32 forceDexCheck)
                 if(species == SPECIES_CHERRIM_SUNSHINE)
                     return FALSE;
 
-                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck);
+                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck, ignoreDex);
             }
 
             // Gen5
             if(species == SPECIES_BASCULIN_BLUE_STRIPED || species == SPECIES_BASCULIN_WHITE_STRIPED)
-                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck);
+                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck, ignoreDex);
 
             if(species >= SPECIES_DEERLING_SUMMER && species <= SPECIES_KYUREM_BLACK)
-                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck);
+                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck, ignoreDex);
 
             // Gen6
             if(species == SPECIES_MEOWSTIC_FEMALE)
-                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck);
+                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck, ignoreDex);
     
             // Gen7
             if(species >= SPECIES_ORICORIO_POM_POM && species <= SPECIES_LYCANROC_DUSK)
-                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck);
+                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck, ignoreDex);
 
             if(species >= SPECIES_NECROZMA_DUSK_MANE && species <= SPECIES_NECROZMA_DAWN_WINGS)
-                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck);
+                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck, ignoreDex);
 
             if(species == SPECIES_MAGEARNA_ORIGINAL_COLOR) // never let this spawn
                 return FALSE;
 
             // Gen8
             if(species >= SPECIES_TOXTRICITY_LOW_KEY && species <= SPECIES_POLTEAGEIST_ANTIQUE)
-                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck);
+                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck, ignoreDex);
 
             if(species == SPECIES_INDEEDEE_FEMALE)
-                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck);
+                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck, ignoreDex);
 
             if(species >= SPECIES_ZACIAN_CROWNED_SWORD && species <= SPECIES_ZAMAZENTA_CROWNED_SHIELD)
-                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck);
+                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck, ignoreDex);
 
             if(species >= SPECIES_CALYREX_ICE_RIDER && species <= SPECIES_CALYREX_SHADOW_RIDER)
-                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck);
+                return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck, ignoreDex);
 
             // Z-A
             if(species == SPECIES_FLOETTE_ETERNAL_FLOWER)
@@ -1182,7 +1193,7 @@ static bool8 Query_IsSpeciesEnabledInternal(u16 species, bool32 forceDexCheck)
 
 #endif
 
-        return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck);
+        return Query_IsSpeciesEnabledInDexInternal(species, forceDexCheck, ignoreDex);
     }
 
     return FALSE;
@@ -1191,12 +1202,17 @@ static bool8 Query_IsSpeciesEnabledInternal(u16 species, bool32 forceDexCheck)
 
 bool8 Query_IsSpeciesEnabled(u16 species)
 {
-    return Query_IsSpeciesEnabledInternal(species, FALSE);
+    return Query_IsSpeciesEnabledInternal(species, FALSE, FALSE);
 }
 
 bool8 Query_IsSpeciesEnabledForceDexChecking(u16 species)
 {
-    return Query_IsSpeciesEnabledInternal(species, TRUE);
+    return Query_IsSpeciesEnabledInternal(species, TRUE, FALSE);
+}
+
+bool8 Query_IsSpeciesValidForWildEncounters(u16 species)
+{
+    return Query_IsSpeciesEnabledInternal(species, FALSE, TRUE);
 }
 
 // ITEM QUERY
